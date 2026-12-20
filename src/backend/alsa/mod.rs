@@ -206,13 +206,11 @@ impl MidiInput {
         self.ignore_flags = flags;
     }
 
-    pub(crate) fn ports_internal(&self) -> Vec<crate::common::MidiInputPort> {
+    pub(crate) fn ports_raw(&self) -> Vec<MidiInputPort> {
         helpers::get_ports(
             self.seq.as_ref().unwrap(),
             PortCap::READ | PortCap::SUBS_READ,
-            |p| crate::common::MidiInputPort {
-                imp: MidiInputPort { addr: p.addr() },
-            },
+            |p| MidiInputPort { addr: p.addr() },
         )
     }
 
@@ -577,13 +575,11 @@ impl MidiOutput {
         Ok(MidiOutput { seq: Some(seq) })
     }
 
-    pub(crate) fn ports_internal(&self) -> Vec<crate::common::MidiOutputPort> {
+    pub(crate) fn ports_raw(&self) -> Vec<MidiOutputPort> {
         helpers::get_ports(
             self.seq.as_ref().unwrap(),
             PortCap::WRITE | PortCap::SUBS_WRITE,
-            |p| crate::common::MidiOutputPort {
-                imp: MidiOutputPort { addr: p.addr() },
-            },
+            |p| MidiOutputPort { addr: p.addr() },
         )
     }
 

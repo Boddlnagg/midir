@@ -17,6 +17,11 @@ Cross-platform, realtime MIDI processing in Rust.
 - [x] Web MIDI (Chrome, Opera, perhaps others browsers)
 - [x] Android (API 29+, NDK AMidi + JNI)
 
+### Choosing a backend
+`MidiInput::new` / `MidiOutput::new` use the default backend (the `jack` or `winrt` feature, when enabled, makes that one the default; otherwise the platform's native one). To pick another compiled-in backend at runtime, use `MidiInput::new_with_backend(name, backend)` (same for `MidiOutput`) and `Backend::available()` to list what this build offers.
+
+On Linux the `alsa` feature is on by default. To build with Jack only (no ALSA libraries needed), use `default-features = false, features = ["jack"]`.
+
 A higher-level API for parsing and assembling MIDI messages might be added in the future.
 
 ## Documentation & Example
