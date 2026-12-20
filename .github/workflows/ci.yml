@@ -164,6 +164,11 @@ jobs:
           fi
         shell: bash
 
+      - name: Build (Linux JACK only, without ALSA)
+        if: matrix.setup == 'linux-jack'
+        run: cargo build --verbose --no-default-features --features jack
+        shell: bash
+
       - name: Build (Windows GNU)
         if: matrix.setup == 'windows-gnu'
         shell: msys2 {0}

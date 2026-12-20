@@ -43,7 +43,7 @@ impl MidiInput {
         self.ignore_flags = flags;
     }
 
-    pub(crate) fn ports_internal(&self) -> Vec<crate::common::MidiInputPort> {
+    pub(crate) fn ports_raw(&self) -> Vec<MidiInputPort> {
         let device_collection = DeviceInformation::FindAllAsyncAqsFilter(&self.selector)
             .unwrap()
             .join()
@@ -51,14 +51,12 @@ impl MidiInput {
         let count = device_collection.Size().expect("Size failed") as usize;
         let mut result = Vec::with_capacity(count);
         for device_info in device_collection.into_iter() {
-            // skip on error, this matches behavior in WinMM (see `ports_internal`)
+            // skip on error, this matches behavior in WinMM (see `ports_raw`)
             let device_id = match device_info.Id() {
                 Ok(id) => id,
                 Err(_) => continue,
             };
-            result.push(crate::common::MidiInputPort {
-                imp: MidiInputPort { id: device_id },
-            });
+            result.push(MidiInputPort { id: device_id });
         }
         result
     }
@@ -233,7 +231,7 @@ impl MidiOutput {
         })
     }
 
-    pub(crate) fn ports_internal(&self) -> Vec<crate::common::MidiOutputPort> {
+    pub(crate) fn ports_raw(&self) -> Vec<MidiOutputPort> {
         let device_collection = DeviceInformation::FindAllAsyncAqsFilter(&self.selector)
             .unwrap()
             .join()
@@ -241,14 +239,12 @@ impl MidiOutput {
         let count = device_collection.Size().expect("Size failed") as usize;
         let mut result = Vec::with_capacity(count);
         for device_info in device_collection.into_iter() {
-            // skip on error, this matches behavior in WinMM (see `ports_internal`)
+            // skip on error, this matches behavior in WinMM (see `ports_raw`)
             let device_id = match device_info.Id() {
                 Ok(id) => id,
                 Err(_) => continue,
             };
-            result.push(crate::common::MidiOutputPort {
-                imp: MidiOutputPort { id: device_id },
-            });
+            result.push(MidiOutputPort { id: device_id });
         }
         result
     }

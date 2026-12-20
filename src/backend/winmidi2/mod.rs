@@ -338,15 +338,13 @@ impl MidiInput {
         self.ignore_flags = flags;
     }
 
-    pub(crate) fn ports_internal(&self) -> Vec<crate::common::MidiInputPort> {
+    pub(crate) fn ports_raw(&self) -> Vec<MidiInputPort> {
         enumerate_ports(Midi1PortFlow::MidiMessageSource)
             .into_iter()
-            .map(|p| crate::common::MidiInputPort {
-                imp: MidiInputPort {
-                    port_device_id: p.port_device_id,
-                    endpoint_device_id: p.endpoint_device_id,
-                    group: p.group,
-                },
+            .map(|p| MidiInputPort {
+                port_device_id: p.port_device_id,
+                endpoint_device_id: p.endpoint_device_id,
+                group: p.group,
             })
             .collect()
     }
@@ -556,15 +554,13 @@ impl MidiOutput {
         })
     }
 
-    pub(crate) fn ports_internal(&self) -> Vec<crate::common::MidiOutputPort> {
+    pub(crate) fn ports_raw(&self) -> Vec<MidiOutputPort> {
         enumerate_ports(Midi1PortFlow::MidiMessageDestination)
             .into_iter()
-            .map(|p| crate::common::MidiOutputPort {
-                imp: MidiOutputPort {
-                    port_device_id: p.port_device_id,
-                    endpoint_device_id: p.endpoint_device_id,
-                    group: p.group,
-                },
+            .map(|p| MidiOutputPort {
+                port_device_id: p.port_device_id,
+                endpoint_device_id: p.endpoint_device_id,
+                group: p.group,
             })
             .collect()
     }

@@ -200,7 +200,7 @@ impl MidiInput {
         self.ignore_flags = flags;
     }
 
-    pub(crate) fn ports_internal(&self) -> Vec<crate::common::MidiInputPort> {
+    pub(crate) fn ports_raw(&self) -> Vec<MidiInputPort> {
         let count = MidiInputPort::count();
         let mut result = Vec::with_capacity(count as usize);
         for i in 0..count {
@@ -208,7 +208,7 @@ impl MidiInput {
                 Ok(p) => p,
                 Err(_) => continue,
             };
-            result.push(crate::common::MidiInputPort { imp: port });
+            result.push(port);
         }
         result
     }
@@ -521,7 +521,7 @@ impl MidiOutput {
         Ok(MidiOutput)
     }
 
-    pub(crate) fn ports_internal(&self) -> Vec<crate::common::MidiOutputPort> {
+    pub(crate) fn ports_raw(&self) -> Vec<MidiOutputPort> {
         let count = MidiOutputPort::count();
         let mut result = Vec::with_capacity(count as usize);
         for i in 0..count {
@@ -529,7 +529,7 @@ impl MidiOutput {
                 Ok(p) => p,
                 Err(_) => continue,
             };
-            result.push(crate::common::MidiOutputPort { imp: port });
+            result.push(port);
         }
         result
     }

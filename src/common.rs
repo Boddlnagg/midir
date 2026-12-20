@@ -9,12 +9,6 @@ use errors::*;
 
 use crate::{backend, errors, Ignore, InitError};
 
-/// Selects which native Linux MIDI implementation a `MidiInput`/`MidiOutput`
-/// talks to. Only available when built for Linux with the `jack` feature,
-/// where ALSA and JACK are both compiled in rather than one excluding the
-/// other, since a real system can have ports on both at once (e.g. via
-/// `a2jmidid`).
-#[cfg(all(target_os = "linux", feature = "jack"))]
 pub use backend::Backend;
 
 /// Trait that abstracts over input and output ports.
@@ -74,8 +68,7 @@ impl MidiInput {
     }
 
     /// Like `new`, but picks a specific native backend instead of the
-    /// default. Only available on Linux built with the `jack` feature.
-    #[cfg(all(target_os = "linux", feature = "jack"))]
+    /// default (see [`Backend::available`] for what this build offers).
     pub fn new_with_backend(client_name: &str, backend: Backend) -> Result<Self, InitError> {
         MidiInputImpl::new_with_backend(client_name, backend).map(|imp| MidiInput { imp })
     }
@@ -251,8 +244,7 @@ impl MidiOutput {
     }
 
     /// Like `new`, but picks a specific native backend instead of the
-    /// default. Only available on Linux built with the `jack` feature.
-    #[cfg(all(target_os = "linux", feature = "jack"))]
+    /// default (see [`Backend::available`] for what this build offers).
     pub fn new_with_backend(client_name: &str, backend: Backend) -> Result<Self, InitError> {
         MidiOutputImpl::new_with_backend(client_name, backend).map(|imp| MidiOutput { imp })
     }

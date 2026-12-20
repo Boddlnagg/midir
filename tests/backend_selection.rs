@@ -1,7 +1,7 @@
 // Only meaningful on Linux with the `jack` feature: proves ALSA and JACK are
 // two live, independently selectable backends rather than one excluding the
 // other. See https://github.com/Boddlnagg/midir/issues/4.
-#![cfg(all(target_os = "linux", feature = "jack"))]
+#![cfg(all(target_os = "linux", feature = "alsa", feature = "jack"))]
 
 use midir::os::unix::{VirtualInput, VirtualOutput};
 use midir::{Backend, MidiInput, MidiOutput};
@@ -42,9 +42,13 @@ fn alsa_loopback_through_enum_dispatch() {
 
     let (tx, rx) = mpsc::channel();
     let _conn_in = input
-        .create_virtual("midir-test-loopback-in-port", move |_timestamp, message, _| {
-            tx.send(message.to_vec()).unwrap();
-        }, ())
+        .create_virtual(
+            "midir-test-loopback-in-port",
+            move |_timestamp, message, _| {
+                tx.send(message.to_vec()).unwrap();
+            },
+            (),
+        )
         .expect("create_virtual should succeed through the Backend::Alsa enum arm");
     let mut conn_out = output
         .create_virtual("midir-test-loopback-out-port")
@@ -88,9 +92,13 @@ fn alsa_out_and_jack_in_coexist_and_work() {
         .expect("alsa backend must always be available on linux");
     let (alsa_tx, alsa_rx) = mpsc::channel();
     let _alsa_conn_in = alsa_in
-        .create_virtual("midir-test-softsynth-monitor-port", move |_timestamp, message, _| {
-            alsa_tx.send(message.to_vec()).unwrap();
-        }, ())
+        .create_virtual(
+            "midir-test-softsynth-monitor-port",
+            move |_timestamp, message, _| {
+                alsa_tx.send(message.to_vec()).unwrap();
+            },
+            (),
+        )
         .expect("alsa create_virtual should succeed through the Backend::Alsa enum arm");
     let mut alsa_conn_out = alsa_out
         .create_virtual("midir-test-softsynth-out-port")
@@ -123,9 +131,13 @@ fn alsa_out_and_jack_in_coexist_and_work() {
         .expect("jack server was just reachable for jack_out, should be for jack_in too");
     let (jack_tx, jack_rx) = mpsc::channel();
     let _jack_conn_in = jack_in
-        .create_virtual("midir-test-keyboard-in-port", move |_timestamp, message, _| {
-            jack_tx.send(message.to_vec()).unwrap();
-        }, ())
+        .create_virtual(
+            "midir-test-keyboard-in-port",
+            move |_timestamp, message, _| {
+                jack_tx.send(message.to_vec()).unwrap();
+            },
+            (),
+        )
         .expect("jack create_virtual should succeed through the Backend::Jack enum arm");
     let mut jack_conn_out = jack_out
         .create_virtual("midir-test-keyboard-out-port")
@@ -189,9 +201,13 @@ fn four_handles_alsa_and_jack_at_once() {
 
     let (alsa_tx, alsa_rx) = mpsc::channel();
     let _alsa_conn_in = alsa_in
-        .create_virtual("midir-test-4h-alsa-in-port", move |_timestamp, message, _| {
-            alsa_tx.send(message.to_vec()).unwrap();
-        }, ())
+        .create_virtual(
+            "midir-test-4h-alsa-in-port",
+            move |_timestamp, message, _| {
+                alsa_tx.send(message.to_vec()).unwrap();
+            },
+            (),
+        )
         .expect("alsa create_virtual should succeed through the Backend::Alsa enum arm");
     let mut alsa_conn_out = alsa_out
         .create_virtual("midir-test-4h-alsa-out-port")
@@ -199,9 +215,13 @@ fn four_handles_alsa_and_jack_at_once() {
 
     let (jack_tx, jack_rx) = mpsc::channel();
     let _jack_conn_in = jack_in
-        .create_virtual("midir-test-4h-jack-in-port", move |_timestamp, message, _| {
-            jack_tx.send(message.to_vec()).unwrap();
-        }, ())
+        .create_virtual(
+            "midir-test-4h-jack-in-port",
+            move |_timestamp, message, _| {
+                jack_tx.send(message.to_vec()).unwrap();
+            },
+            (),
+        )
         .expect("jack create_virtual should succeed through the Backend::Jack enum arm");
     let mut jack_conn_out = jack_out
         .create_virtual("midir-test-4h-jack-out-port")

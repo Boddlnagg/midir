@@ -302,7 +302,7 @@ impl MidiInput {
         self.ignore_flags = flags;
     }
 
-    pub(crate) fn ports_internal(&self) -> Vec<crate::common::MidiInputPort> {
+    pub(crate) fn ports_raw(&self) -> Vec<MidiInputPort> {
         jni_with_env(|env| -> Result<_, JniError> {
             let mgr = get_midi_manager(env).map_err(|_| JniError::NullPtr("get_midi_manager"))?;
             let devices = get_devices(env, &mgr).map_err(|_| JniError::NullPtr("get_devices"))?;
@@ -343,12 +343,10 @@ impl MidiInput {
                             )?
                             .i()?;
                         let label = port_label(env, &info, &port_info);
-                        result.push(crate::common::MidiInputPort {
-                            imp: MidiInputPort {
-                                device_id: id,
-                                port_number: pnum,
-                                name: label,
-                            },
+                        result.push(MidiInputPort {
+                            device_id: id,
+                            port_number: pnum,
+                            name: label,
                         });
                     }
                 }
@@ -359,7 +357,7 @@ impl MidiInput {
     }
 
     pub fn port_count(&self) -> usize {
-        self.ports_internal().len()
+        self.ports_raw().len()
     }
 
     pub fn port_name(&self, port: &MidiInputPort) -> Result<String, PortInfoError> {
@@ -584,7 +582,7 @@ impl MidiOutput {
         Ok(MidiOutput {})
     }
 
-    pub(crate) fn ports_internal(&self) -> Vec<crate::common::MidiOutputPort> {
+    pub(crate) fn ports_raw(&self) -> Vec<MidiOutputPort> {
         jni_with_env(|env| -> Result<_, JniError> {
             let mgr = get_midi_manager(env).map_err(|_| JniError::NullPtr("get_midi_manager"))?;
             let devices = get_devices(env, &mgr).map_err(|_| JniError::NullPtr("get_devices"))?;
@@ -625,12 +623,10 @@ impl MidiOutput {
                             )?
                             .i()?;
                         let label = port_label(env, &info, &port_info);
-                        result.push(crate::common::MidiOutputPort {
-                            imp: MidiOutputPort {
-                                device_id: id,
-                                port_number: pnum,
-                                name: label,
-                            },
+                        result.push(MidiOutputPort {
+                            device_id: id,
+                            port_number: pnum,
+                            name: label,
                         });
                     }
                 }
@@ -641,7 +637,7 @@ impl MidiOutput {
     }
 
     pub fn port_count(&self) -> usize {
-        self.ports_internal().len()
+        self.ports_raw().len()
     }
 
     pub fn port_name(&self, port: &MidiOutputPort) -> Result<String, PortInfoError> {

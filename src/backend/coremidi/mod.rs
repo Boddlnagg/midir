@@ -55,13 +55,11 @@ impl MidiInput {
         }
     }
 
-    pub(crate) fn ports_internal(&self) -> Vec<crate::common::MidiInputPort> {
+    pub(crate) fn ports_raw(&self) -> Vec<MidiInputPort> {
         Sources
             .into_iter()
-            .map(|s| crate::common::MidiInputPort {
-                imp: MidiInputPort {
-                    source: Arc::new(s),
-                },
+            .map(|s| MidiInputPort {
+                source: Arc::new(s),
             })
             .collect()
     }
@@ -338,12 +336,10 @@ impl MidiOutput {
         }
     }
 
-    pub(crate) fn ports_internal(&self) -> Vec<crate::common::MidiOutputPort> {
+    pub(crate) fn ports_raw(&self) -> Vec<MidiOutputPort> {
         Destinations
             .into_iter()
-            .map(|d| crate::common::MidiOutputPort {
-                imp: MidiOutputPort { dest: Arc::new(d) },
-            })
+            .map(|d| MidiOutputPort { dest: Arc::new(d) })
             .collect()
     }
 
