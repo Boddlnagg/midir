@@ -33,7 +33,7 @@ jobs:
           - { name: Windows (ARM64 MSVC / Windows MIDI Services), os: windows-latest, target: aarch64-pc-windows-msvc, features: "winmidi2", setup: windows-msvc }
           - { name: Windows (GNU i686 / WinMM), os: windows-latest, target: i686-pc-windows-gnu, features: "", setup: windows-gnu }
           - { name: Windows (GNU i686 / WinRT), os: windows-latest, target: i686-pc-windows-gnu, features: "winrt", setup: windows-gnu, allow_fail: true }
-          - { name: macOS (CoreMIDI), os: macos-latest, target: "", features: "", setup: macos }
+          - { name: macOS (CoreMIDI), os: macos-latest, target: "", features: "coremidi_watch", setup: macos }
           - { name: macOS (JACK), os: macos-latest, target: "", features: "jack", setup: macos-jack, allow_fail: true }
           - { name: iOS (Mac Catalyst aarch64-apple-ios-macabi), os: macos-latest, target: aarch64-apple-ios-macabi, features: "", setup: ios-macabi }
           - { name: Linux (aarch64-unknown-linux-gnu), os: ubuntu-24.04, target: aarch64-unknown-linux-gnu, features: "", setup: linux-aarch64 }
@@ -245,10 +245,10 @@ jobs:
           export CARGO_TARGET_I686_PC_WINDOWS_GNU_AR=i686-w64-mingw32-ar
           cargo test --verbose --target ${{ matrix.target }} ${{ matrix.features && format('--features {0}', matrix.features) }}
 
-  # GitHub's windows-11-arm runner is Windows 11 client with the MIDI service, so it can run the
-  # Windows MIDI Services backend's loopback test. The Windows Server runners don't have the service.
+  # GitHub's Windows 11 ARM64 client runner has the MIDI service used by both loopback tests.
+  # The Windows Server runners don't have the service.
   test-winmidi2-service:
-    name: Test (Windows 11 ARM64 / Windows MIDI Services)
+    name: Test (Windows 11 ARM64 / Windows MIDI Services and WinRT)
     runs-on: windows-11-arm
     # A wedged MIDI service would otherwise hang the job until GitHub's six-hour limit.
     timeout-minutes: 20
@@ -256,15 +256,22 @@ jobs:
       WINMIDI2_SDK_RELEASE: inbox-preview-11
       WINMIDI2_SDK_PACKAGE: Windows.Devices.Midi2.0.99.92-preview.11.nupkg
       MIDIR_WINMIDI2_REQUIRE_SERVICE: "1"
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+          targets: aarch64-pc-windows-msvc
 
       - name: Rust cache
         uses: Swatinem/rust-cache@v2
+
+      - name: Check WinRT hotplug harness formatting
+        run: cargo fmt --manifest-path tools/winrt-hotplug-test/Cargo.toml -- --check
 
       - name: Start the MIDI service
         shell: pwsh
@@ -280,7 +287,9 @@ jobs:
           Invoke-WebRequest $url -OutFile sdk.zip
           Expand-Archive sdk.zip -DestinationPath sdk
           # Ask cargo where the test executables are. The folder depends on the Rust version.
-          $json = cargo test --features winmidi2 --no-run --message-format=json
+          $json = @(cargo test --target aarch64-pc-windows-msvc --features winmidi2 --no-run --message-format=json)
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $json += @(cargo test --target aarch64-pc-windows-msvc --manifest-path tools/winrt-hotplug-test/Cargo.toml --no-run --message-format=json)
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $folders = $json | ConvertFrom-Json |
             Where-Object { $_.reason -eq 'compiler-artifact' -and $_.executable } |
@@ -291,5 +300,8 @@ jobs:
             Write-Output "Copied the API to $folder"
           }
 
-      - name: Test
-        run: cargo test --features winmidi2 -- --nocapture
+      - name: Test Windows MIDI Services
+        run: cargo test --target aarch64-pc-windows-msvc --features winmidi2 -- --nocapture
+
+      - name: Test WinRT hotplug and MIDI delivery
+        run: cargo test --target aarch64-pc-windows-msvc --manifest-path tools/winrt-hotplug-test/Cargo.toml -- --nocapture

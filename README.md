@@ -22,6 +22,18 @@ A higher-level API for parsing and assembling MIDI messages might be added in th
 ## Documentation & Example
 API docs can be found at [docs.rs](https://docs.rs/crate/midir/). You can find some examples in the [`examples`](examples/) directory. Or simply run `cargo run --example test_play` after cloning this repository.
 
+### Watching for MIDI devices
+
+On ALSA, CoreMIDI and Windows with `--features winrt`, use `midir::ext::PortWatcher` to be notified when ports may have changed. Run `cargo run --example watch_ports` to try it (add `--features winrt` on Windows). It doesn't send MIDI or open the listed ports.
+
+Create the watcher **before** taking your first snapshot. `wait()`, `wait_timeout()` and `try_wait()` return `PortChange` values. `Added`, `Removed` and `Changed` carry the backend port ID and the direction when available. ALSA announcements have an address but no direction. Retire a removed connection even if its ID already appears in the next snapshot. `Rescan` means the backend has no specific endpoint to report; `Overflow` means details were lost and existing connections may be stale.
+
+Reconcile the current port list after changes. Native backends may coalesce events, and initial notifications are not guaranteed. Don't reconnect every port on every notification: opening a connection can itself create ports. `stop_handle()` lets another thread interrupt a blocking wait.
+
+If enumeration fails on WinRT, `MidiInput::try_ports()` and `MidiOutput::try_ports()` report an error instead of returning an empty list. Keep the last successful snapshot in that case. The Windows 11 ARM64 CI job uses `tools/winrt-hotplug-test` to create temporary Windows MIDI Services loopback ports and exercise the public WinRT watcher, enumeration, message delivery and removal.
+
+Dropping the watcher unsubscribes. ALSA uses a private sequencer port and a sleeping worker per watcher. CoreMIDI shares one notification client and run loop for the life of the process. Create the watcher **before any CoreMIDI client**, or enable `coremidi_watch` to reserve that loop when creating an ordinary midir input or output first. Without this feature, ordinary I/O starts no watcher thread. If another library has already claimed the loop, watcher initialization can fail. WinRT watches the input and output device selectors. The extension is not yet available on WinMM, Windows MIDI Services, JACK, Web MIDI or Android.
+
 ### Android
 - Requires Android API 29+ and the Android NDK (r20b+).
 - Build (example, to remove before merging):
@@ -44,7 +56,7 @@ The `winmidi2` feature can't be combined with `winrt`. Virtual ports aren't supp
 
 #### Ports change while your app runs
 
-midir can't tell your app when a port is added, removed or renamed. That's a gap in midir today, with every backend. Most of this was already true with WinMM, but it happens much more with Windows MIDI Services:
+The `winmidi2` backend can't yet tell your app when a port is added, removed or renamed. Most of this was already true with WinMM, but it happens much more with Windows MIDI Services:
 - **People can rename ports.** A port's name can change while your app is running.
 - **Ports come and go.** Bluetooth LE MIDI, Network MIDI 2.0 and other newer transports add and remove ports often. Windows keeps the WinMM port numbers in one unbroken run, so when a port goes away, the numbers after it move down. A device that's removed and comes back often gets a different number.
 - **Don't check for new ports in a tight loop.** Each full check is hard on Windows' Plug and Play system. If it runs on your UI thread and the PC has more than a few ports, your app can stop responding, and Windows will mark it as not responding.

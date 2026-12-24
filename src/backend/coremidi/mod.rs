@@ -13,6 +13,15 @@ mod external {
     }
 }
 
+mod watch;
+pub(crate) use watch::PortSubscription;
+
+fn new_client(name: &str) -> Result<Client, InitError> {
+    #[cfg(feature = "coremidi_watch")]
+    watch::prepare();
+    Client::new(name).map_err(|_| InitError)
+}
+
 pub struct MidiInput {
     client: Client,
     ignore_flags: Ignore,
@@ -46,13 +55,10 @@ impl PartialEq for MidiInputPort {
 
 impl MidiInput {
     pub fn new(client_name: &str) -> Result<Self, InitError> {
-        match Client::new(client_name) {
-            Ok(cl) => Ok(MidiInput {
-                client: cl,
-                ignore_flags: Ignore::None,
-            }),
-            Err(_) => Err(InitError),
-        }
+        Ok(MidiInput {
+            client: new_client(client_name)?,
+            ignore_flags: Ignore::None,
+        })
     }
 
     pub(crate) fn ports_internal(&self) -> Vec<crate::common::MidiInputPort> {
@@ -332,10 +338,9 @@ impl PartialEq for MidiOutputPort {
 
 impl MidiOutput {
     pub fn new(client_name: &str) -> Result<Self, InitError> {
-        match Client::new(client_name) {
-            Ok(cl) => Ok(MidiOutput { client: cl }),
-            Err(_) => Err(InitError),
-        }
+        Ok(MidiOutput {
+            client: new_client(client_name)?,
+        })
     }
 
     pub(crate) fn ports_internal(&self) -> Vec<crate::common::MidiOutputPort> {

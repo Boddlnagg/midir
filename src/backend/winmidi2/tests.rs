@@ -6,14 +6,11 @@
 //! `MIDIR_WINMIDI2_REQUIRE_SERVICE` is set, which CI does on runners that have the service.
 
 use std::sync::mpsc;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
-use windows_core::{GUID, HSTRING};
+use windows_core::HSTRING;
 
-use super::bindings::Windows::Devices::Midi2::Transports::Loopback::{
-    MidiLoopbackCreationConfig, MidiLoopbackEndpointDefinition, MidiLoopbackEndpointEntry,
-    MidiLoopbackManager, MidiLoopbackRemovalConfig,
-};
+use super::loopback_test_fixture::{same_endpoint, Loopback};
 use super::*;
 use crate::{Ignore, MidiInput as PublicMidiInput, MidiOutput as PublicMidiOutput};
 
@@ -40,76 +37,6 @@ fn can_run(what: &str) -> bool {
     }
     eprintln!("{what}: skipped, Windows MIDI Services is not available on this PC");
     false
-}
-
-/// A loopback pair that is removed when dropped.
-struct Loopback {
-    association_id: GUID,
-    endpoint_a: HSTRING,
-    endpoint_b: HSTRING,
-}
-
-impl Loopback {
-    fn create() -> Result<Loopback, String> {
-        if !MidiLoopbackManager::IsTransportAvailable().unwrap_or(false) {
-            return Err("the loopback transport is not available".into());
-        }
-        // Unique ids must not repeat while the service is running.
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let unique = format!("midirtest{}x{}", std::process::id(), nonce % 1_000_000_000);
-
-        let definition = |side: &str| -> windows_core::Result<MidiLoopbackEndpointDefinition> {
-            MidiLoopbackEndpointDefinition::CreateInstance3(
-                &HSTRING::from(format!("midir test {side}")),
-                &HSTRING::from("Created by midir's tests. Removed when they finish."),
-                &HSTRING::from(format!("{unique}{side}")),
-            )
-        };
-        let a = definition("A").map_err(|e| format!("endpoint A definition: {e:?}"))?;
-        let b = definition("B").map_err(|e| format!("endpoint B definition: {e:?}"))?;
-        let config = MidiLoopbackCreationConfig::CreateInstance(&a, &b)
-            .map_err(|e| format!("creation config: {e:?}"))?;
-
-        let response = MidiLoopbackManager::CreateTransientLoopback(&config)
-            .map_err(|e| format!("CreateTransientLoopback: {e:?}"))?
-            .ok_or("CreateTransientLoopback returned nothing")?;
-        if !response.Success() {
-            let message = response.ErrorMessage().to_string_lossy();
-            return Err(format!("CreateTransientLoopback failed: {message}"));
-        }
-        let entry = response
-            .CreatedLoopbackEntry()
-            .ok_or("CreateTransientLoopback returned no loopback entry")?;
-        let endpoint_id = |e: Option<MidiLoopbackEndpointEntry>, side: &str| {
-            e.map(|e| e.EndpointDeviceId())
-                .filter(|id| !id.is_empty())
-                .ok_or(format!("no device id for endpoint {side}"))
-        };
-        Ok(Loopback {
-            association_id: entry.AssociationId(),
-            endpoint_a: endpoint_id(entry.EndpointA(), "A")?,
-            endpoint_b: endpoint_id(entry.EndpointB(), "B")?,
-        })
-    }
-}
-
-impl Drop for Loopback {
-    fn drop(&mut self) {
-        let removed = MidiLoopbackRemovalConfig::CreateInstance(self.association_id)
-            .and_then(|config| MidiLoopbackManager::RemoveTransientLoopback(&config))
-            .map(|response| response.map(|r| r.Success()));
-        if !matches!(removed, Ok(Some(true))) {
-            eprintln!("Removing the test loopback failed: {removed:?}");
-        }
-    }
-}
-
-fn same_endpoint(a: &HSTRING, b: &HSTRING) -> bool {
-    a.to_string_lossy()
-        .eq_ignore_ascii_case(&b.to_string_lossy())
 }
 
 /// MIDI 1.0 ports for a new endpoint appear shortly after the endpoint does.

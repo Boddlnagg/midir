@@ -79,6 +79,15 @@ impl MidiInput {
         self.imp.ports_internal()
     }
 
+    /// Like `ports`, but reports enumeration failures on WinRT so callers can
+    /// retain the last good snapshot. Other backends use `ports` unchanged.
+    pub fn try_ports(&self) -> Result<MidiInputPorts, EnumerationError> {
+        #[cfg(all(windows, feature = "winrt"))]
+        return self.imp.try_ports().map_err(|_| EnumerationError);
+        #[cfg(not(all(windows, feature = "winrt")))]
+        Ok(self.ports())
+    }
+
     /// Get the number of available MIDI input ports that *midir* can connect to.
     pub fn port_count(&self) -> usize {
         self.imp.port_count()
@@ -241,6 +250,15 @@ impl MidiOutput {
     /// MIDI messages.
     pub fn ports(&self) -> MidiOutputPorts {
         self.imp.ports_internal()
+    }
+
+    /// Like `ports`, but reports enumeration failures on WinRT so callers can
+    /// retain the last good snapshot. Other backends use `ports` unchanged.
+    pub fn try_ports(&self) -> Result<MidiOutputPorts, EnumerationError> {
+        #[cfg(all(windows, feature = "winrt"))]
+        return self.imp.try_ports().map_err(|_| EnumerationError);
+        #[cfg(not(all(windows, feature = "winrt")))]
+        Ok(self.ports())
     }
 
     /// Get the number of available MIDI output ports that *midir* can connect to.
