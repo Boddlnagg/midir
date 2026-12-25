@@ -1,0 +1,13 @@
+[package]
+name = "winrt-hotplug-test"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# Keep the fixture's SDK dependencies out of midir's normal workspace and packages.
+[workspace]
+
+[target.'cfg(windows)'.dev-dependencies]
+midir = { path = "../..", features = ["winrt"] }
+windows-core = "0.62"
+windows-collections = "0.3"

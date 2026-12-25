@@ -18,6 +18,8 @@
 )]
 mod bindings;
 #[cfg(test)]
+mod loopback_test_fixture;
+#[cfg(test)]
 mod tests;
 mod ump;
 mod watcher;
