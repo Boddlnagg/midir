@@ -5,7 +5,7 @@ use std::mem::MaybeUninit;
 use std::os::windows::ffi::OsStringExt;
 use std::ptr::null_mut;
 use std::thread::sleep;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use std::{mem, ptr, slice};
 
 use log::warn;
@@ -42,6 +42,9 @@ mod handler;
 
 const MIDIR_SYSEX_BUFFER_SIZE: usize = 1024;
 const MIDIR_SYSEX_BUFFER_COUNT: usize = 4;
+
+/// Time to send one byte at the MIDI 1.0 wire speed (31250 baud, 10 bits per byte).
+const MIDI_BYTE_DURATION: Duration = Duration::from_micros(320);
 
 // helper for string conversion
 fn from_wide_ptr(ptr: *const u16, max_len: usize) -> OsString {
@@ -601,7 +604,8 @@ impl MidiOutputConnection {
             let mut buffer = message.to_vec();
 
             // Create and prepare MIDIHDR structure.
-            let mut sysex = MIDIHDR {
+            // It is on the heap so that it can be leaked if the driver does not return it.
+            let mut sysex = Box::new(MIDIHDR {
                 lpData: PSTR(buffer.as_mut_ptr()),
                 dwBufferLength: nbytes as u32,
                 dwBytesRecorded: 0,
@@ -611,12 +615,12 @@ impl MidiOutputConnection {
                 reserved: 0,
                 dwOffset: 0,
                 dwReserved: unsafe { mem::zeroed() },
-            };
+            });
 
             let result = unsafe {
                 midiOutPrepareHeader(
                     self.out_handle,
-                    &mut sysex,
+                    &mut *sysex,
                     mem::size_of::<MIDIHDR>() as u32,
                 )
             };
@@ -631,7 +635,7 @@ impl MidiOutputConnection {
             let mut retries = 0;
             loop {
                 let result = unsafe {
-                    midiOutLongMsg(self.out_handle, &sysex, mem::size_of::<MIDIHDR>() as u32)
+                    midiOutLongMsg(self.out_handle, &*sysex, mem::size_of::<MIDIHDR>() as u32)
                 };
                 match result {
                     MMSYSERR_NOERROR => {
@@ -653,27 +657,37 @@ impl MidiOutputConnection {
                 }
             }
 
-            let mut retries = 0;
-            loop {
-                let result = unsafe {
-                    midiOutUnprepareHeader(
-                        self.out_handle,
-                        &mut sysex,
-                        mem::size_of::<MIDIHDR>() as u32,
-                    )
-                };
-                if result == MIDIERR_STILLPLAYING {
-                    retries += 1;
-                    if retries > 2000 {
-                        return Err(SendError::Other(
-                            "midiOutUnprepareHeader failed: MIDIERR_STILLPLAYING after 2000 retries",
-                        ));
-                    }
-                    sleep(Duration::from_millis(1));
-                    continue;
-                } else {
-                    break;
+            // The driver owns `sysex` and `buffer` until midiOutUnprepareHeader succeeds.
+            let mut unprepare = || unsafe {
+                midiOutUnprepareHeader(
+                    self.out_handle,
+                    &mut *sysex,
+                    mem::size_of::<MIDIHDR>() as u32,
+                )
+            };
+
+            let timeout = Duration::from_secs(2) + MIDI_BYTE_DURATION * nbytes as u32;
+            let start = Instant::now();
+            let mut result = unprepare();
+            while result == MIDIERR_STILLPLAYING && start.elapsed() < timeout {
+                sleep(Duration::from_millis(1));
+                result = unprepare();
+            }
+
+            if result != MMSYSERR_NOERROR {
+                // Ask the driver to return the buffer.
+                unsafe { midiOutReset(self.out_handle) };
+                let reset_result = unprepare();
+                if reset_result != MMSYSERR_NOERROR {
+                    // Do not free a buffer the driver may still own.
+                    warn!("Leaking output SysEx buffer: UnprepareHeader returned {reset_result:?}");
+                    mem::forget((sysex, buffer));
                 }
+                return Err(SendError::Other(if result == MIDIERR_STILLPLAYING {
+                    "sending sysex message timed out (MIDIERR_STILLPLAYING)"
+                } else {
+                    "midiOutUnprepareHeader failed"
+                }));
             }
         } else {
             // Channel or system message.
