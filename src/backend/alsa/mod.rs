@@ -11,6 +11,9 @@ use log::{debug, error, log_enabled, Level};
 
 use errors::*;
 
+mod watcher;
+pub(crate) use watcher::PortSubscription;
+
 mod helpers {
     use crate::errors::PortInfoError;
     use alsa::seq::{Addr, ClientIter, MidiEvent, PortCap, PortInfo, PortIter, PortType, Seq};

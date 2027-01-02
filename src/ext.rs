@@ -3,6 +3,11 @@
 
 use crate::{ConnectError, MidiInputConnection, MidiOutputConnection};
 
+#[cfg(all(not(feature = "jack"), target_os = "linux"))]
+mod watch;
+#[cfg(all(not(feature = "jack"), target_os = "linux"))]
+pub use watch::*;
+
 /// Trait that is implemented by `MidiInput` on platforms that
 /// support virtual ports (currently every platform but Windows).
 pub trait VirtualInput<T: Send>
