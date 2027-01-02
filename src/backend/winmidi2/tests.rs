@@ -6,15 +6,13 @@
 //! `MIDIR_WINMIDI2_REQUIRE_SERVICE` is set, which CI does on runners that have the service.
 
 use std::sync::mpsc;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
-use windows_core::{GUID, HSTRING};
+use windows_core::HSTRING;
 
-use super::bindings::Windows::Devices::Midi2::Transports::Loopback::{
-    MidiLoopbackCreationConfig, MidiLoopbackEndpointDefinition, MidiLoopbackEndpointEntry,
-    MidiLoopbackManager, MidiLoopbackRemovalConfig,
-};
+use super::loopback_test_fixture::{same_endpoint, Loopback};
 use super::*;
+use crate::ext::{PortChange, PortDirection, PortWatcher};
 use crate::{Ignore, MidiInput as PublicMidiInput, MidiOutput as PublicMidiOutput};
 
 fn service_required() -> bool {
@@ -42,81 +40,12 @@ fn can_run(what: &str) -> bool {
     false
 }
 
-/// A loopback pair that is removed when dropped.
-struct Loopback {
-    association_id: GUID,
-    endpoint_a: HSTRING,
-    endpoint_b: HSTRING,
-}
-
-impl Loopback {
-    fn create() -> Result<Loopback, String> {
-        if !MidiLoopbackManager::IsTransportAvailable().unwrap_or(false) {
-            return Err("the loopback transport is not available".into());
-        }
-        // Unique ids must not repeat while the service is running.
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let unique = format!("midirtest{}x{}", std::process::id(), nonce % 1_000_000_000);
-
-        let definition = |side: &str| -> windows_core::Result<MidiLoopbackEndpointDefinition> {
-            MidiLoopbackEndpointDefinition::CreateInstance3(
-                &HSTRING::from(format!("midir test {side}")),
-                &HSTRING::from("Created by midir's tests. Removed when they finish."),
-                &HSTRING::from(format!("{unique}{side}")),
-            )
-        };
-        let a = definition("A").map_err(|e| format!("endpoint A definition: {e:?}"))?;
-        let b = definition("B").map_err(|e| format!("endpoint B definition: {e:?}"))?;
-        let config = MidiLoopbackCreationConfig::CreateInstance(&a, &b)
-            .map_err(|e| format!("creation config: {e:?}"))?;
-
-        let response = MidiLoopbackManager::CreateTransientLoopback(&config)
-            .map_err(|e| format!("CreateTransientLoopback: {e:?}"))?
-            .ok_or("CreateTransientLoopback returned nothing")?;
-        if !response.Success() {
-            let message = response.ErrorMessage().to_string_lossy();
-            return Err(format!("CreateTransientLoopback failed: {message}"));
-        }
-        let entry = response
-            .CreatedLoopbackEntry()
-            .ok_or("CreateTransientLoopback returned no loopback entry")?;
-        let endpoint_id = |e: Option<MidiLoopbackEndpointEntry>, side: &str| {
-            e.map(|e| e.EndpointDeviceId())
-                .filter(|id| !id.is_empty())
-                .ok_or(format!("no device id for endpoint {side}"))
-        };
-        Ok(Loopback {
-            association_id: entry.AssociationId(),
-            endpoint_a: endpoint_id(entry.EndpointA(), "A")?,
-            endpoint_b: endpoint_id(entry.EndpointB(), "B")?,
-        })
-    }
-}
-
-impl Drop for Loopback {
-    fn drop(&mut self) {
-        let removed = MidiLoopbackRemovalConfig::CreateInstance(self.association_id)
-            .and_then(|config| MidiLoopbackManager::RemoveTransientLoopback(&config))
-            .map(|response| response.map(|r| r.Success()));
-        if !matches!(removed, Ok(Some(true))) {
-            eprintln!("Removing the test loopback failed: {removed:?}");
-        }
-    }
-}
-
-fn same_endpoint(a: &HSTRING, b: &HSTRING) -> bool {
-    a.to_string_lossy()
-        .eq_ignore_ascii_case(&b.to_string_lossy())
-}
-
 /// MIDI 1.0 ports for a new endpoint appear shortly after the endpoint does.
 fn wait_for_group_0_port(endpoint: &HSTRING, flow: Midi1PortFlow) -> Option<HSTRING> {
     let deadline = Instant::now() + Duration::from_secs(15);
     while Instant::now() < deadline {
         if let Some(port) = enumerate_ports(flow)
+            .expect("enumerate loopback ports")
             .into_iter()
             .find(|p| p.group == 0 && same_endpoint(&p.endpoint_device_id, endpoint))
         {
@@ -202,6 +131,175 @@ fn loopback_round_trip() {
     drop(loopback);
 }
 
+const HOTPLUG_TIMEOUT: Duration = Duration::from_secs(15);
+
+fn next_hotplug_change(watcher: &PortWatcher, deadline: Instant, phase: &str) -> PortChange {
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    assert!(!remaining.is_zero(), "timed out waiting for {phase}");
+    match watcher.wait_timeout(remaining) {
+        Ok(PortChange::EventsLost(loss)) => panic!("lost events during {phase}: {loss:?}"),
+        Ok(change) => change,
+        Err(err) => panic!("waiting for {phase}: {err}"),
+    }
+}
+
+fn matches_port_change(
+    id: &str,
+    direction: Option<PortDirection>,
+    expected_id: &str,
+    expected_direction: PortDirection,
+) -> bool {
+    // Recognize a Windows casing difference for diagnostics, not as a match.
+    if !id.eq_ignore_ascii_case(expected_id) {
+        return false;
+    }
+    assert!(
+        id == expected_id,
+        "{expected_direction:?} event ID differs in case from enumeration"
+    );
+    assert_eq!(direction, Some(expected_direction), "wrong event direction");
+    true
+}
+
+fn wait_for_loopback_arrival(
+    watcher: &PortWatcher,
+    loopback: &Loopback,
+) -> [(String, PortDirection); 2] {
+    let deadline = Instant::now() + HOTPLUG_TIMEOUT;
+    let targets = [
+        (
+            &loopback.endpoint_b,
+            Midi1PortFlow::MidiMessageSource,
+            PortDirection::Input,
+        ),
+        (
+            &loopback.endpoint_a,
+            Midi1PortFlow::MidiMessageDestination,
+            PortDirection::Output,
+        ),
+    ];
+    let mut added = Vec::new();
+    loop {
+        if let PortChange::Added {
+            id: Some(id),
+            direction,
+        } = next_hotplug_change(watcher, deadline, "loopback arrival")
+        {
+            added.push((id, direction));
+        }
+        // A later update can make the group metadata available for an already announced port.
+        if let [Some(input), Some(output)] = targets.map(|(endpoint, flow, direction)| {
+            let port = enumerate_ports(flow)
+                .expect("enumerate after a port change")
+                .into_iter()
+                .find(|p| p.group == 0 && same_endpoint(&p.endpoint_device_id, endpoint))?;
+            let id = port.port_device_id.to_string_lossy();
+            added
+                .iter()
+                .any(|(seen, dir)| matches_port_change(seen, *dir, &id, direction))
+                .then_some((id, direction))
+        }) {
+            return [input, output];
+        }
+    }
+}
+
+fn wait_for_loopback_removal(
+    watcher: &PortWatcher,
+    deadline: Instant,
+    ports: &[(String, PortDirection); 2],
+    late: bool,
+) {
+    let mut removed = [false; 2];
+    while removed != [true; 2] {
+        match next_hotplug_change(watcher, deadline, "loopback removal") {
+            PortChange::Removed {
+                id: Some(id),
+                direction,
+            } => {
+                for (seen, (expected_id, expected_direction)) in removed.iter_mut().zip(ports) {
+                    *seen |= matches_port_change(&id, direction, expected_id, *expected_direction);
+                }
+            }
+            PortChange::Added { id: Some(id), .. } if late => assert!(
+                !ports
+                    .iter()
+                    .any(|(expected_id, _)| id.eq_ignore_ascii_case(expected_id)),
+                "late subscriber got an arrival for an existing loopback port"
+            ),
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn port_watcher_loopback() {
+    let _turn = service_test_lock();
+    if !can_run("port_watcher_loopback") {
+        return;
+    }
+    let watcher = PortWatcher::new().expect("start the Windows MIDI Services port watcher");
+
+    for cycle in 1..=2 {
+        let Ok(loopback) = Loopback::create() else {
+            assert!(
+                cycle == 1 && !service_required(),
+                "could not create a test loopback"
+            );
+            eprintln!("port_watcher_loopback: skipped, could not create a test loopback");
+            return;
+        };
+        let ports = wait_for_loopback_arrival(&watcher, &loopback);
+        let [(in_id, _), (out_id, _)] = &ports;
+        let input = PublicMidiInput::new("WinMIDI2 hotplug test input").unwrap();
+        let output = PublicMidiOutput::new("WinMIDI2 hotplug test output").unwrap();
+        let in_port = input.find_port_by_id(in_id).expect("enumerate added input");
+        let out_port = output
+            .find_port_by_id(out_id)
+            .expect("enumerate added output");
+        let (tx, rx) = mpsc::sync_channel(1);
+        let message = [0xb0, 16, cycle];
+        let input = input
+            .connect(
+                &in_port,
+                "loopback input",
+                move |_, bytes, _| {
+                    if bytes == message {
+                        let _ = tx.try_send(());
+                    }
+                },
+                (),
+            )
+            .unwrap();
+        let mut output = output.connect(&out_port, "loopback output").unwrap();
+
+        // Subscribe with both ports connected; its queue must contain their removals, not adds.
+        let late = PortWatcher::new().expect("subscribe while connected");
+        output.send(&message).unwrap();
+        rx.recv_timeout(HOTPLUG_TIMEOUT)
+            .expect("loopback control message");
+        let (input, ()) = input.close();
+        let output = output.close();
+        drop(loopback);
+
+        let deadline = Instant::now() + HOTPLUG_TIMEOUT;
+        wait_for_loopback_removal(&watcher, deadline, &ports, false);
+        wait_for_loopback_removal(&late, deadline, &ports, true);
+        assert!(
+            input.try_ports().unwrap().iter().all(|p| &p.id() != in_id),
+            "removed input is still listed"
+        );
+        assert!(
+            output
+                .try_ports()
+                .unwrap()
+                .iter()
+                .all(|p| &p.id() != out_id),
+            "removed output is still listed"
+        );
+    }
+}
+
 /// The watcher's list is the same as a full enumeration.
 #[test]
 fn watcher_matches_full_enumeration() {
@@ -230,7 +328,7 @@ fn watcher_matches_full_enumeration() {
         // Ports from an earlier test may still be going away, so give the lists time to settle.
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
-            let from_watcher = describe(watcher::ports(flow));
+            let from_watcher = describe(watcher::ports(flow).expect("enumerate watched ports"));
             let full = describe(
                 MidiLegacyPortDeviceInformation::FindAll2(flow)
                     .unwrap()

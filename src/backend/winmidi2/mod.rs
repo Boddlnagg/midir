@@ -18,9 +18,12 @@
 )]
 mod bindings;
 #[cfg(test)]
+mod loopback_test_fixture;
+#[cfg(test)]
 mod tests;
 mod ump;
 mod watcher;
+pub(crate) use watcher::PortSubscription;
 
 use std::collections::HashMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -287,11 +290,11 @@ fn port_info(port: &MidiLegacyPortDeviceInformation) -> Option<(u32, PortInfo)> 
 }
 
 /// The MIDI 1.0 ports in one direction, in WinMM port number order.
-fn enumerate_ports(flow: Midi1PortFlow) -> Vec<PortInfo> {
+fn enumerate_ports(flow: Midi1PortFlow) -> Result<Vec<PortInfo>, EnumerationError> {
     let mut result: Vec<(u32, PortInfo)> =
-        watcher::ports(flow).iter().filter_map(port_info).collect();
+        watcher::ports(flow)?.iter().filter_map(port_info).collect();
     result.sort_by_key(|(number, _)| *number);
-    result.into_iter().map(|(_, info)| info).collect()
+    Ok(result.into_iter().map(|(_, info)| info).collect())
 }
 
 fn port_name(port_device_id: &HSTRING, flow: Midi1PortFlow) -> Result<String, PortInfoError> {
@@ -339,7 +342,11 @@ impl MidiInput {
     }
 
     pub(crate) fn ports_internal(&self) -> Vec<crate::common::MidiInputPort> {
-        enumerate_ports(Midi1PortFlow::MidiMessageSource)
+        self.try_ports().unwrap_or_default()
+    }
+
+    pub(crate) fn try_ports(&self) -> Result<Vec<crate::common::MidiInputPort>, EnumerationError> {
+        Ok(enumerate_ports(Midi1PortFlow::MidiMessageSource)?
             .into_iter()
             .map(|p| crate::common::MidiInputPort {
                 imp: MidiInputPort {
@@ -348,11 +355,11 @@ impl MidiInput {
                     group: p.group,
                 },
             })
-            .collect()
+            .collect())
     }
 
     pub fn port_count(&self) -> usize {
-        enumerate_ports(Midi1PortFlow::MidiMessageSource).len()
+        enumerate_ports(Midi1PortFlow::MidiMessageSource).map_or(0, |ports| ports.len())
     }
 
     pub fn port_name(&self, port: &MidiInputPort) -> Result<String, PortInfoError> {
@@ -557,7 +564,11 @@ impl MidiOutput {
     }
 
     pub(crate) fn ports_internal(&self) -> Vec<crate::common::MidiOutputPort> {
-        enumerate_ports(Midi1PortFlow::MidiMessageDestination)
+        self.try_ports().unwrap_or_default()
+    }
+
+    pub(crate) fn try_ports(&self) -> Result<Vec<crate::common::MidiOutputPort>, EnumerationError> {
+        Ok(enumerate_ports(Midi1PortFlow::MidiMessageDestination)?
             .into_iter()
             .map(|p| crate::common::MidiOutputPort {
                 imp: MidiOutputPort {
@@ -566,11 +577,11 @@ impl MidiOutput {
                     group: p.group,
                 },
             })
-            .collect()
+            .collect())
     }
 
     pub fn port_count(&self) -> usize {
-        enumerate_ports(Midi1PortFlow::MidiMessageDestination).len()
+        enumerate_ports(Midi1PortFlow::MidiMessageDestination).map_or(0, |ports| ports.len())
     }
 
     pub fn port_name(&self, port: &MidiOutputPort) -> Result<String, PortInfoError> {
