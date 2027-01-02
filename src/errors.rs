@@ -18,6 +18,18 @@ impl fmt::Display for InitError {
     }
 }
 
+/// The backend could not enumerate MIDI ports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EnumerationError;
+
+impl Error for EnumerationError {}
+
+impl fmt::Display for EnumerationError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("could not enumerate MIDI ports")
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 /// An error that can occur when retrieving information about
 /// available ports.

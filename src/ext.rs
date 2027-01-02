@@ -3,14 +3,20 @@
 
 use crate::{ConnectError, MidiInputConnection, MidiOutputConnection};
 
-#[cfg(all(
-    not(feature = "jack"),
-    any(target_os = "linux", target_os = "macos", target_os = "ios")
+#[cfg(any(
+    all(
+        not(feature = "jack"),
+        any(target_os = "linux", target_os = "macos", target_os = "ios")
+    ),
+    all(windows, feature = "winrt")
 ))]
 mod watch;
-#[cfg(all(
-    not(feature = "jack"),
-    any(target_os = "linux", target_os = "macos", target_os = "ios")
+#[cfg(any(
+    all(
+        not(feature = "jack"),
+        any(target_os = "linux", target_os = "macos", target_os = "ios")
+    ),
+    all(windows, feature = "winrt")
 ))]
 pub use watch::*;
 

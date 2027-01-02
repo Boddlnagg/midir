@@ -147,3 +147,25 @@ mod virtual_ports {
         wait_for(&watcher, "second source removal", || !has_source());
     }
 }
+
+#[cfg(all(windows, feature = "winrt"))]
+#[test]
+fn winrt_startup_and_recreation() {
+    use midir::ext::{PortChange, PortWatcher, WatchError};
+
+    for _ in 0..2 {
+        let watcher = PortWatcher::new().unwrap();
+        // Even an empty initial list must finish startup without a synthetic change.
+        loop {
+            match watcher.try_wait() {
+                Err(WatchError::Timeout) => break,
+                Ok(
+                    PortChange::Added { .. }
+                    | PortChange::Removed { .. }
+                    | PortChange::Changed { .. },
+                ) => {}
+                other => panic!("unexpected WinRT startup result: {other:?}"),
+            }
+        }
+    }
+}
