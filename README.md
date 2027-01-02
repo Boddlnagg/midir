@@ -22,6 +22,22 @@ A higher-level API for parsing and assembling MIDI messages might be added in th
 ## Documentation & Example
 API docs can be found at [docs.rs](https://docs.rs/crate/midir/). You can find some examples in the [`examples`](examples/) directory. Or simply run `cargo run --example test_play` after cloning this repository.
 
+### Watching for MIDI devices
+
+On ALSA, CoreMIDI, WinRT and Windows MIDI Services, use `midir::ext::PortWatcher` to be notified when ports may have changed. Run `cargo run --example watch_ports` to try it (add `--features winrt` or `--features winmidi2` on Windows). It doesn't send MIDI or open the listed ports.
+
+Create the watcher **before** taking your first snapshot. `wait()`, `wait_timeout()` and `try_wait()` return `PortChange` values. `stop_handle()` lets another thread interrupt a blocking wait. Reconcile the port list after changes, but don't reopen every connection on every notification: opening a connection can itself create ports.
+
+- `Added`, `Changed` and `Removed` preserve the event kind even when the ID or direction is unknown. ALSA normally supplies an address but no direction. On removal, retire the old attachment even if its ID already appears again. For `Removed { id: None, direction: Some(PortDirection::Input) }`, check existing inputs, not outputs.
+- `TopologyChanged` means the MIDI setup changed without identifying one specific port. For example, renaming an ALSA client or a CoreMIDI device can affect several port names. Refresh the list; this alone doesn't mean a connection was lost.
+- `EventsLost(reason)` means even the kinds of some changes may be missing. Check existing connections as well as the list. `QueueOverflow { dropped }` counts notifications evicted from this watcher, not MIDI messages. The newest 1,024 notifications remain queued. `BackendOverflow` and `Undecodable` report a native buffer overrun and an unreadable event respectively, with no invented count.
+
+Native backends can coalesce events without reporting a loss. Initial notifications are not guaranteed. A port ID identifies an OS port, not a physical device. For example, a device entering firmware update mode may disappear and return with different ports and IDs. The watcher reports what the OS exposes; it doesn't associate those ports or reconnect them automatically.
+
+If enumeration fails on WinRT or Windows MIDI Services, `MidiInput::try_ports()` and `MidiOutput::try_ports()` report an error instead of returning an empty list. Keep the last successful snapshot in that case. The Windows 11 ARM64 CI job uses temporary Windows MIDI Services loopback ports to exercise the public watcher, enumeration, message delivery and removal on both backends.
+
+Dropping the watcher unsubscribes. ALSA uses a private sequencer port and a sleeping worker per watcher. CoreMIDI shares one notification client and run loop for the life of the process. Create the watcher **before any CoreMIDI client**, or enable `coremidi_watch` to reserve that loop when creating an ordinary midir input or output first. Without this feature, ordinary I/O starts no watcher thread. If another library has already claimed the loop, watcher initialization can fail. WinRT starts both device watchers and waits up to ten seconds for both initial enumerations, returning `InitError` on timeout or early shutdown. Neither the existing devices nor the end of discovery generate change events. The extension is not yet available on WinMM, JACK, Web MIDI or Android.
+
 ### Android
 - Requires Android API 29+ and the Android NDK (r20b+).
 - Build (example, to remove before merging):
@@ -44,11 +60,11 @@ The `winmidi2` feature can't be combined with `winrt`. Virtual ports aren't supp
 
 #### Ports change while your app runs
 
-midir can't tell your app when a port is added, removed or renamed. That's a gap in midir today, with every backend. Most of this was already true with WinMM, but it happens much more with Windows MIDI Services:
+The `winmidi2` backend reports additions, removals and property updates through `midir::ext::PortWatcher`. Don't assume that port names, positions or numbers stay the same:
 - **People can rename ports.** A port's name can change while your app is running.
 - **Ports come and go.** Bluetooth LE MIDI, Network MIDI 2.0 and other newer transports add and remove ports often. Windows keeps the WinMM port numbers in one unbroken run, so when a port goes away, the numbers after it move down. A device that's removed and comes back often gets a different number.
 - **Don't check for new ports in a tight loop.** Each full check is hard on Windows' Plug and Play system. If it runs on your UI thread and the PC has more than a few ports, your app can stop responding, and Windows will mark it as not responding.
 
-Windows MIDI Services has a port watcher (`MidiLegacyPortDeviceWatcher`) for exactly these reasons. The `winmidi2` backend uses one behind the scenes. It keeps its own port list up to date, so `ports()`, `port_count()` and `port_name()` read that list instead of asking Plug and Play each time. The first of these calls in a process waits for the watcher's first full list. Still, call them when you need them (for example when the user opens a port menu), not on a timer.
+Windows MIDI Services has a port watcher (`MidiLegacyPortDeviceWatcher`) for exactly these reasons. The `winmidi2` backend uses one behind the scenes. It keeps its own port list up to date, so `ports()`, `port_count()` and `port_name()` read that list instead of asking Plug and Play each time. The first call waits for initial enumeration. `PortWatcher` subscribes to this same watcher after discovery; existing ports aren't replayed. Events use the MIDI 1.0 port ID and direction, not the associated UMP endpoint ID or the WinMM port number. Dropping a subscription leaves the shared list and other subscribers running. If the native watcher stops, create a new subscription and take a fresh snapshot.
 
 To regenerate the bindings in `src/backend/winmidi2/bindings.rs`, see [`tools/winmidi2-bindgen`](tools/winmidi2-bindgen/src/main.rs).
