@@ -8,7 +8,7 @@ use crate::{ConnectError, MidiInputConnection, MidiOutputConnection};
         not(feature = "jack"),
         any(target_os = "linux", target_os = "macos", target_os = "ios")
     ),
-    all(windows, feature = "winrt")
+    all(windows, any(feature = "winrt", feature = "winmidi2"))
 ))]
 mod watch;
 #[cfg(any(
@@ -16,7 +16,7 @@ mod watch;
         not(feature = "jack"),
         any(target_os = "linux", target_os = "macos", target_os = "ios")
     ),
-    all(windows, feature = "winrt")
+    all(windows, any(feature = "winrt", feature = "winmidi2"))
 ))]
 pub use watch::*;
 

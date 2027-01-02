@@ -79,12 +79,12 @@ impl MidiInput {
         self.imp.ports_internal()
     }
 
-    /// Like `ports`, but reports enumeration failures on WinRT.
-    /// Other backends use `ports` unchanged.
+    /// Like `ports`, but reports enumeration failures on WinRT and Windows MIDI
+    /// Services. Other backends use `ports` unchanged.
     pub fn try_ports(&self) -> Result<MidiInputPorts, EnumerationError> {
-        #[cfg(all(windows, feature = "winrt"))]
+        #[cfg(all(windows, any(feature = "winrt", feature = "winmidi2")))]
         return self.imp.try_ports().map_err(|_| EnumerationError);
-        #[cfg(not(all(windows, feature = "winrt")))]
+        #[cfg(not(all(windows, any(feature = "winrt", feature = "winmidi2"))))]
         Ok(self.ports())
     }
 
@@ -252,12 +252,12 @@ impl MidiOutput {
         self.imp.ports_internal()
     }
 
-    /// Like `ports`, but reports enumeration failures on WinRT.
-    /// Other backends use `ports` unchanged.
+    /// Like `ports`, but reports enumeration failures on WinRT and Windows MIDI
+    /// Services. Other backends use `ports` unchanged.
     pub fn try_ports(&self) -> Result<MidiOutputPorts, EnumerationError> {
-        #[cfg(all(windows, feature = "winrt"))]
+        #[cfg(all(windows, any(feature = "winrt", feature = "winmidi2")))]
         return self.imp.try_ports().map_err(|_| EnumerationError);
-        #[cfg(not(all(windows, feature = "winrt")))]
+        #[cfg(not(all(windows, any(feature = "winrt", feature = "winmidi2"))))]
         Ok(self.ports())
     }
 
