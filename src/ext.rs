@@ -3,9 +3,15 @@
 
 use crate::{ConnectError, MidiInputConnection, MidiOutputConnection};
 
-#[cfg(all(not(feature = "jack"), target_os = "linux"))]
+#[cfg(all(
+    not(feature = "jack"),
+    any(target_os = "linux", target_os = "macos", target_os = "ios")
+))]
 mod watch;
-#[cfg(all(not(feature = "jack"), target_os = "linux"))]
+#[cfg(all(
+    not(feature = "jack"),
+    any(target_os = "linux", target_os = "macos", target_os = "ios")
+))]
 pub use watch::*;
 
 /// Trait that is implemented by `MidiInput` on platforms that

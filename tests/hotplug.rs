@@ -1,4 +1,7 @@
-#[cfg(all(not(feature = "jack"), target_os = "linux"))]
+#[cfg(all(
+    not(feature = "jack"),
+    any(target_os = "linux", target_os = "macos", target_os = "ios")
+))]
 mod virtual_ports {
     use std::time::{Duration, Instant};
 
